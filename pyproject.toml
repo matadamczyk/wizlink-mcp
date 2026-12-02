@@ -1,0 +1,23 @@
+[project]
+name = "wizlink-mcp"
+version = "0.1.0"
+description = "MCP server that lets an agent build and run Wizlink Designer RPA scenarios"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=2.3,<3",
+    "lxml>=5.0",
+    "uiautomation>=2.0",
+]
+
+[project.scripts]
+wizlink-mcp = "wizlink_mcp.server:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["wizlink_mcp*"]
+
+[tool.setuptools.package-data]
+wizlink_mcp = ["data/*.json", "data/template/*.xaml"]

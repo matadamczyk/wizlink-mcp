@@ -1,0 +1,2 @@
+[console_scripts]
+wizlink-mcp = wizlink_mcp.server:main
