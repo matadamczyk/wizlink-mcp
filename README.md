@@ -1,67 +1,138 @@
 # wizlink-mcp
 
-Serwer MCP, który pozwala agentowi (Claude Code itp.) budować i uruchamiać scenariusze **Wizlink Designer**
-(`.wlns`) bez klikania w GUI.
+  An [MCP](https://modelcontextprotocol.io) server that lets AI agents (Claude Code, Claude Desktop and other
+  MCP clients) build, validate and run **Wizlink Designer** RPA scenarios (`.wlns`) without using the Designer GUI.
 
-## Jak to działa
+  > Community project, not affiliated with or endorsed by First Byte / Wizlink.
 
-- `.wlns` to ZIP: `main/pre/post/alt_scenario.xaml` (flowcharty Windows Workflow Foundation z akcjami Wizlinka)
-  oraz `scenario_data.xml` (metadane). Serwer parsuje flowchart do grafu (zmienne, węzły, połączenia),
-  edytuje go i zapisuje z powrotem razem z layoutem dla Designera.
-- Katalog ~170 akcji (`wizlink_mcp/data/activities.json`) jest generowany z DLL-i zainstalowanego Designera.
-- Selektory kontrolek desktopowych są budowane z UI Automation działającej aplikacji, w tym samym formacie,
-  w jakim zapisuje je „huntowanie” w Designerze.
-- Uruchamianie: `WizlinkDesigner.exe scenario -p <plik> -o`. Wynik jest odczytywany z logu
-  `%LOCALAPPDATA%\Wizlink2\logs\Designer\`.
+  ## Features
 
-## Narzędzia
+  - **Read and edit `.wlns` files.** A scenario is a ZIP archive with Windows Workflow Foundation flowcharts
+    (`main`, `pre`, `post`, `alt`) and metadata. The server edits the flowchart as a graph of variables,
+    steps, decisions and links. Anything it does not model is kept unchanged.
+  - **Activity catalog.** ~170 Wizlink activities, with their properties, types, enum values and required
+    fields. The catalog is generated from your installed Designer.
+  - **Desktop UI selectors without manual "hunting".** Elements are found in a running application through
+    Windows UI Automation and saved in Wizlink's own selector format.
+  - **Validation.** Checks activity types, properties, enum values, required fields, undeclared variables
+    in VB expressions, and the flowchart graph (start node, dangling or unreachable nodes).
+  - **Execution.** Runs the scenario through the Designer CLI and returns the status and errors from the
+    Designer log, so the agent can fix problems and try again.
 
-| Narzędzie | Do czego |
-|---|---|
-| `list_activities`, `get_activity_schema` | katalog akcji i ich właściwości |
-| `create_scenario`, `describe_scenario` | nowy scenariusz / podgląd grafu |
-| `add_variable`, `remove_variable` | zmienne flowchartu |
-| `add_activity` | dowolna akcja z katalogu |
-| `add_ui_activity` | akcja na kontrolce aplikacji desktopowej (sam dodaje `FindWindow`) |
-| `add_decision` | if/else (`FlowDecision`) |
-| `add_raw_step` | ręczny XAML (np. `Sequence`, `ForEach`, `Assign` z WF) |
-| `update_activity`, `connect`, `set_start`, `remove_node` | edycja grafu |
-| `list_windows`, `inspect_window` | drzewo UI aplikacji, z którego wybiera się elementy |
-| `validate_scenario` | typy, właściwości, enumy, wymagane pola, niezadeklarowane zmienne, graf |
-| `run_scenario` | wykonanie przez CLI Designera + błędy z logu |
+  ## Requirements
 
-## Instalacja
+  - Windows 10/11
+  - Wizlink Designer 2.5.x, installed and licensed (tested with 2.5.4.5)
+  - Python 3.11+
 
-```powershell
-cd C:\Users\ma\source\wizlink-mcp
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e .
-claude mcp add wizlink --scope user -- C:\Users\ma\source\wizlink-mcp\.venv\Scripts\python.exe -m wizlink_mcp
-```
+  ## Installation
 
-Po aktualizacji Wizlinka odśwież katalog akcji:
+  ```powershell
+  git clone https://github.com/matadamczyk/wizlink-mcp.git
+  cd wizlink-mcp
+  python -m venv .venv
+  .\.venv\Scripts\python.exe -m pip install -e .
+  ```
 
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\generate_catalog.ps1
-```
+  Regenerate the activity catalog for your Designer version. Do this again after every Wizlink update:
 
-Inna ścieżka Designera: zmienna środowiskowa `WIZLINK_DESIGNER`.
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File tools\generate_catalog.ps1
+  ```
 
-## Testy
+  If the Designer is not installed in the default location
+  (`C:\Program Files (x86)\First Byte\WizlinkDesigner2`), set the `WIZLINK_DESIGNER` environment variable
+  to the full path of `WizlinkDesigner.exe`. The catalog script takes a `-WizlinkDir` parameter for the
+  same purpose.
 
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q                 # format, walidacja, edycja grafu
-powershell -ExecutionPolicy Bypass -File tests\fixture_app.ps1   # okno testowe (w osobnym oknie)
-.\.venv\Scripts\python.exe tests\e2e_click.py --run      # MCP -> scenariusz -> uruchomienie -> sprawdzenie kliknięcia
-```
+  ## Connecting an MCP client
 
-## Ograniczenia i wskazówki
+  **Claude Code**
 
-- Plik `.wlns` nie może być otwarty w Designerze podczas edycji (Designer go blokuje).
-- `FindWindow` wymaga jednoznacznego okna: przy dwóch oknach o tym samym tytule scenariusz się nie wykona.
-- Scenariusz alternatywny (`alt`) z szablonu pokazuje MessageBox po błędzie. Przy uruchomieniu bez
-  nadzoru blokuje on przebieg do timeoutu (błąd i tak trafia do `errors`).
-- Pełna walidacja silnikiem WF poza Designerem nie jest możliwa (akcje Wizlinka wymagają jego kontenera DI),
-  dlatego ostatecznym testem jest `run_scenario`.
-- Nieobsługiwane jeszcze: `FlowSwitch`, akcje web (selektory Selenium) i Excel z gotowym kreatorem;
-  do czasu dodania można je zbudować przez `add_raw_step` albo „zahuntować” w Designerze.
+  ```powershell
+  claude mcp add wizlink --scope user -- <path-to-repo>\.venv\Scripts\python.exe -m wizlink_mcp
+  ```
+
+  **Claude Desktop and other clients** (JSON config)
+
+  ```json
+  {
+    "mcpServers": {
+      "wizlink": {
+        "command": "<path-to-repo>\\.venv\\Scripts\\python.exe",
+        "args": ["-m", "wizlink_mcp"]
+      }
+    }
+  }
+  ```
+
+  Restart the client after adding the server.
+
+  ## Tools
+
+  | Tool | Purpose |
+  |---|---|
+  | `list_activities`, `get_activity_schema` | Browse the activity catalog and the properties of an activity |
+  | `create_scenario`, `describe_scenario` | Create a new scenario, show the flowchart graph |
+  | `add_variable`, `remove_variable` | Manage flowchart variables |
+  | `add_activity` | Add any catalog activity as a step |
+  | `add_ui_activity` | Add a desktop automation step (click, set text, ...) on an element of a running app; adds `FindWindow` automatically |
+  | `add_decision` | Add an if/else node (`FlowDecision`) |
+  | `add_raw_step` | Add hand-written XAML (e.g. WF `Sequence`, `ForEach`, `Assign`) |
+  | `update_activity`, `connect`, `set_start`, `remove_node` | Edit steps and links |
+  | `list_windows`, `inspect_window` | Show open windows and their UI tree, to pick target elements |
+  | `validate_scenario` | Static checks before running |
+  | `run_scenario` | Run once through the Designer CLI and report status and errors |
+
+  ## Example
+
+  Open the target application, then ask the agent something like:
+
+  > Create `C:\robots\invoice.wlns`: open the window "My App", type the invoice number into the
+  > "Number" field, click "Search", and if the result is empty show a message box. Validate it and run it.
+
+  A typical agent workflow:
+
+  1. `create_scenario`
+  2. `add_variable` for every value used in expressions
+  3. `list_windows` and `inspect_window` to find the elements, then `add_ui_activity` / `add_activity` /
+     `add_decision`, chaining steps with `after` (and `branch` for decisions)
+  4. `validate_scenario`
+  5. `run_scenario`, then read the errors, fix and run again
+
+  Expressions are VB.NET in square brackets, e.g. `[counter + 1]`. Any other value is a literal.
+
+  ## How it works
+
+  - `.wlns` = ZIP with `main_scenario.xaml`, `pre_scenario.xaml`, `post_scenario.xaml`,
+    `alt_scenario.xaml` (WF4 Flowcharts) and `scenario_data.xml`.
+  - The catalog (`wizlink_mcp/data/activities.json`) is built by reading the Designer assemblies'
+    metadata. No activity code is executed.
+  - Running uses the Designer CLI: `WizlinkDesigner.exe scenario -p <file.wlns> -o`. The result is read
+    from `%LOCALAPPDATA%\Wizlink2\logs\Designer\`.
+
+  ## Limitations
+
+  - The `.wlns` file must not be open in Wizlink Designer while the server edits it (the Designer locks it).
+  - `FindWindow` needs an unambiguous window. If several windows share the same title, the run fails.
+  - `run_scenario` really executes the scenario: it clicks and types in real applications.
+  - The default alternative scenario shows a message box after an error. In unattended runs this blocks
+    until the timeout. The error is still reported.
+  - Scenarios cannot be fully checked by the WF engine outside the Designer, so `run_scenario` is the
+    final test.
+  - Not supported yet: `FlowSwitch` and web automation selectors (Selenium). Use `add_raw_step` or create
+    them in the Designer.
+
+  ## Development
+
+  ```powershell
+  .\.venv\Scripts\python.exe -m pytest -q
+
+  # end-to-end test over MCP: start the test window, then run the scenario against it
+  powershell -ExecutionPolicy Bypass -File tests\fixture_app.ps1
+  .\.venv\Scripts\python.exe tests\e2e_click.py --run
+  ```
+
+  ## License
+
+  <choose a license, e.g. MIT>
