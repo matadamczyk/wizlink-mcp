@@ -132,7 +132,3 @@
   powershell -ExecutionPolicy Bypass -File tests\fixture_app.ps1
   .\.venv\Scripts\python.exe tests\e2e_click.py --run
   ```
-
-  ## License
-
-  <choose a license, e.g. MIT>
