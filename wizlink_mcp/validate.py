@@ -21,8 +21,7 @@ VB_KNOWN = {
     # conversion and VB runtime functions
     "cstr", "cint", "cdbl", "cbool", "cdate", "cdec", "clng", "csng", "cobj", "cbyte", "cchar", "cshort",
     "now", "today", "len", "trim", "ucase", "lcase", "mid", "left", "right", "instr", "replace", "split",
-    "val", "format", "isnothing", "isnumeric", "isdate", "chr", "asc", "vbcrlf", "vbnewline", "vbtab", "vblf",
-    "vbcr", "join", "space", "strreverse", "abs", "int", "fix", "round", "rnd",
+    "val", "format", "isnothing", "isnumeric", "isdate", "chr", "asc", "join", "space", "strreverse", "abs", "int", "fix", "round", "rnd",
     # common types / namespaces
     "system", "string", "datetime", "math", "convert", "integer", "double", "decimal", "boolean", "char",
     "object", "long", "short", "byte", "single", "date", "timespan", "guid", "path", "file", "directory",
@@ -30,6 +29,13 @@ VB_KNOWN = {
     "datarow", "environment", "humanizer", "stringcomparison", "stringsplitoptions", "culture",
     "cultureinfo", "globalization", "encoding", "keys", "by", "openqa", "selenium", "ienumerable",
 }
+
+# Microsoft.VisualBasic constants are not imported in Wizlink scenarios: the compiler reports them undeclared.
+VB_CONSTANTS = {"vbcrlf": "Environment.NewLine", "vbnewline": "Environment.NewLine", "vblf": "ChrW(10)",
+                "vbcr": "ChrW(13)", "vbtab": "ChrW(9)"}
+# Names a VB expression declares itself: lambda parameters and LINQ range variables.
+LAMBDA_PARAMS = re.compile(r"(?i)\b(?:Function|Sub)\s*\(([^()]*)\)")
+RANGE_VARS = re.compile(r"(?i)\b(?:From|Let|Aggregate|Join)\s+([A-Za-z_]\w*)")
 
 STRING_LIT = re.compile(r'"(?:[^"]|"")*"')
 IDENT = re.compile(r"(?<![\w.#])([A-Za-z_]\w*)")
@@ -64,10 +70,28 @@ def _scope_names(flow: Flow, extra: set[str]) -> set[str]:
     return {x.lower() for x in names}
 
 
+def local_names(expr: str) -> set[str]:
+    """Lambda parameters and LINQ range variables declared inside the expression itself."""
+    stripped = STRING_LIT.sub('""', expr)
+    names = set()
+    for m in LAMBDA_PARAMS.finditer(stripped):
+        for param in m.group(1).split(","):
+            words = [w for w in param.split() if w.lower() not in ("byval", "byref")]
+            if words:
+                names.add(words[0].lower())
+    names.update(m.group(1).lower() for m in RANGE_VARS.finditer(stripped))
+    return names
+
+
 def _check_expr(where: str, expr: str, scope: set[str], errors: list, warnings: list) -> None:
+    local = local_names(expr)
     for ident, member_or_call in expression_identifiers(expr):
         low = ident.lower()
-        if low in scope or low in VB_KNOWN:
+        if low in VB_CONSTANTS and low not in scope:
+            errors.append(f"{where}: '{ident}' is not available in Wizlink expressions "
+                          f"(Microsoft.VisualBasic is not imported); use {VB_CONSTANTS[low]}.")
+            continue
+        if low in scope or low in VB_KNOWN or low in local:
             continue
         if member_or_call:
             warnings.append(f"{where}: '{ident}' in [{expr}] is not a declared variable (fine if it is a type or function).")
@@ -102,7 +126,15 @@ def extra_required(entry: dict) -> set[str]:
     """Arguments Wizlink requires at run time although the assembly metadata does not mark them."""
     if uses_app(entry) or entry["name"] in APP_DEFINERS | {"WindowActivity"}:
         return {"AppName"}
-    return set()
+    return RUNTIME_REQUIRED.get(entry["name"], set())
+
+
+# Checked by the activity at run time ("Value for a required activity argument ... was not supplied").
+RUNTIME_REQUIRED = {
+    "GetTextFromPdf": {"Text"},
+    "ExcelSetRangeActivity": {"WorksheetName"},
+    "ExcelGetRangeActivity": {"WorksheetName"},
+}
 
 
 def _literal(value: str) -> str:

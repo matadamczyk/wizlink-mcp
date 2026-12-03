@@ -230,17 +230,14 @@ def add_ui_activity(path: str, activity: str, window: str, automation_id: str | 
 
 @mcp.tool()
 def add_decision(path: str, condition: str, display_name: str = "Flow Decision", after: str | None = None,
-                 branch: Branch = None, true_label: str | None = None, false_label: str | None = None,
+                 branch: Branch = None,
                  flow: FlowName = "main") -> str:
     """Add an if/else node. `condition` is a VB expression in brackets, e.g. "[count > 3]".
     Connect its branches with add_activity(after=<id>, branch='true'|'false') or connect."""
     def fn(f: Flow):
         cond = condition if condition.startswith("[") or condition in ("True", "False") else f"[{condition}]"
+        # No TrueLabel/FalseLabel: the WF runtime shipped with Wizlink rejects them ("unknown member").
         attrs = {"DisplayName": display_name}
-        if true_label:
-            attrs["TrueLabel"] = true_label
-        if false_label:
-            attrs["FalseLabel"] = false_label
         node = Node(id=f.new_id(), kind="decision", condition=cond, attrs=attrs)
         how = f.insert_node(node, after, branch)
         return f"Added decision {node.id} {cond} ({how})."

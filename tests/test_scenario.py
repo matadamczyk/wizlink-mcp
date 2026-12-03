@@ -110,3 +110,31 @@ def test_errors():
     assert f.xaml_type("List<String>") == "scg:List(x:String)"
     assert f.xaml_type("Dictionary<String, Int32>") == "scg:Dictionary(x:String, x:Int32)"
     assert NS_WF
+
+
+def test_array_types_use_system_namespace(tmp_path):
+    # Wizlink's XAML loader rejects x:String[]; arrays must use the CLR type (s:String[]).
+    f = Scenario.create(tmp_path / "a.wlns").flow("main")
+    assert f.xaml_type("String[]").endswith(":String[]") and not f.xaml_type("String[]").startswith("x:")
+    assert not f.xaml_type("String[][]").startswith("x:")
+    assert "x:String[]" not in f.xaml_type("List<String[]>")
+
+
+def test_validate_expression_rules(tmp_path):
+    p = tmp_path / "e.wlns"
+    sc = Scenario.create(p)
+    f = sc.flow("main")
+    f.add_variable("rows", "String[]")
+    f.add_variable("out", "String")
+    w = Node(id=f.new_id(), kind="step", activity=build_activity(
+        f, "WriteTextFile", {"FileName": "[out]", "Content": '[String.Join(";", rows.Select(Function(r) r.Trim()))]'},
+        None))
+    f.insert_node(w, None, None)
+    pdf = Node(id=f.new_id(), kind="step", activity=build_activity(
+        f, "GetTextFromPdf", {"FileName": "[out & vbCrLf]", "Rows": "rows"}, None))
+    f.insert_node(pdf, w.id, None)
+    sc.save()
+    errors = " ".join(validate(Scenario.load(p))["errors"])
+    assert "'r'" not in errors                      # lambda parameter is in scope
+    assert "vbCrLf" in errors and "Environment.NewLine" in errors
+    assert "'Text'" in errors                       # required at run time by GetTextFromPdf

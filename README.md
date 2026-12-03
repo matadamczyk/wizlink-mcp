@@ -102,6 +102,19 @@
 
   Expressions are VB.NET in square brackets, e.g. `[counter + 1]`. Any other value is a literal.
 
+  ## Example: PDF orders to a report
+
+  `examples/zamowienia_pdf/build_scenario.py` builds a complete scenario through the MCP protocol. The robot
+  loops over every file in `wejscie/`, reads PDFs with `GetTextFromPdf`, extracts fields with regular
+  expressions and checks them: a file that is not a PDF, an empty or damaged PDF, a wrong NIP, a missing
+  amount, a negative amount, gross not equal to net + 23% VAT. A bad document does not stop the loop: it goes
+  into the report as `DO WERYFIKACJI` with the reason. The report is written to
+  `wyjscie/<FirstLast><IndexNo>.csv`, and with `--excel` also to `.xlsx`.
+
+  ```powershell
+  .\.venv\Scripts\python.exe examples\zamowienia_pdf\build_scenario.py --run --index 123456 [--excel]
+  ```
+
   ## How it works
 
   - `.wlns` = ZIP with `main_scenario.xaml`, `pre_scenario.xaml`, `post_scenario.xaml`,
@@ -120,6 +133,13 @@
     until the timeout. The error is still reported.
   - Scenarios cannot be fully checked by the WF engine outside the Designer, so `run_scenario` is the
     final test.
+  - VB expressions cannot use `Microsoft.VisualBasic`: use `Environment.NewLine` instead of `vbCrLf`
+    (the validator reports it). Write `System.IO`, `System.Text.RegularExpressions` and `System.Globalization`
+    names in full, e.g. `System.IO.Path.Combine(...)`.
+  - Array variables are written as `s:String[]`, because Wizlink rejects `x:String[]`.
+  - Excel activities use COM (`Microsoft.Office.Interop.Excel`), so Microsoft Excel must be installed.
+    `ExcelSetRangeActivity` and `ExcelGetRangeActivity` need `WorksheetName`; `GetWorksheetsActivity` gives
+    the sheet names independent of Excel's language.
   - Not supported yet: `FlowSwitch` and web automation selectors (Selenium). Use `add_raw_step` or create
     them in the Designer.
 

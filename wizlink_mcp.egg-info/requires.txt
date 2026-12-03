@@ -1,3 +1,0 @@
-mcp[cli]>=1.0
-lxml>=5.0
-uiautomation>=2.0

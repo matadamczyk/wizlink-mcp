@@ -296,7 +296,13 @@ class Flow:
         """Translate 'String', 'List<String>', 'String[]', 'Dictionary<String, Object>' to XAML type syntax."""
         t = type_name.strip()
         if t.endswith("[]"):
-            return self.xaml_type(t[:-2]) + "[]"
+            inner = self.xaml_type(t[:-2])
+            # XAML intrinsics (x:String, x:Int32...) cannot be array element types: the loader rejects
+            # "x:String[]". The same CLR types from the System namespace can.
+            px = self.ensure_ns(NS_X, "x")
+            if inner.startswith(px + ":") and not inner.endswith("[]"):
+                inner = f"{self.ensure_ns(NS_SYSTEM, 's')}:{inner.split(':', 1)[1]}"
+            return inner + "[]"
         m = re.match(r"^(List|Dictionary|IEnumerable)\s*<(.+)>$", t)
         if m:
             generic, inner = m.group(1), m.group(2)
